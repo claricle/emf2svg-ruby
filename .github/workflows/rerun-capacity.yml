@@ -1,0 +1,79 @@
+---
+name: Auto-rerun capacity-cancelled jobs
+
+# Canonical template: claricle/.github/.github/workflows/rerun-capacity.yml.
+# Copy this file to <repo>/.github/workflows/rerun-capacity.yml and adapt only
+# the `workflows:` list below to the repo's PR-triggered workflow names (a
+# workflow_run workflow cannot be a reusable `uses:` target, so every repo
+# carries its own copy).
+#
+# GitHub cancels hosted-runner jobs whose runner is never acquired when the
+# runner pool is at capacity:
+#
+#   "The job was not acquired by Runner of type hosted even after multiple
+#    attempts"
+#
+# — in practice the macOS arm64 pool: `macos-15 / Ruby 4.1`, `macos-latest`,
+# `verify-gems (darwin-arm)`, ~15 minutes after queueing. For such a job:
+#
+#   - the job's conclusion is `cancelled` (not `failure`),
+#   - the check-run carries a failure-level annotation with the message above,
+#   - the run's conclusion is `failure` (or `cancelled`).
+#
+# Every macOS arm64 job also carries a notice-level annotation ("Due to
+# capacity constraints, jobs targeting macOS arm64 runners may experience
+# longer queue times.") — that notice is informational and is NOT part of the
+# cancellation signature.
+#
+# Re-run the failed jobs (`gh run rerun --failed`) only when EVERY non-success
+# job of the run ended with the runner-capacity annotation. A genuine test
+# failure, or a run cancelled by concurrency / by a user ("Canceling since a
+# higher priority waiting request for ... exists", "The run was canceled by
+# @..."), is left alone. The run_attempt bound stops the rerun loop.
+on:
+  workflow_run:
+    workflows: ["build"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    if: >-
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'cancelled') &&
+      github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run when every failed job is a runner-capacity cancel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          failed=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" --paginate \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id' || true)
+          if [ -z "$failed" ]; then
+            echo "no failed jobs to inspect"
+            exit 0
+          fi
+          count=0
+          for job in $failed; do
+            message=$(gh api "repos/${REPO}/check-runs/${job}/annotations" \
+              --jq '.[] | select(.annotation_level == "failure") | .message' 2>/dev/null || true)
+            case "$message" in
+              *"not acquired by Runner of type hosted"*)
+                count=$((count + 1))
+                ;;
+              *)
+                echo "job ${job} failed for another reason: ${message}"
+                exit 0
+                ;;
+            esac
+          done
+          echo "${count} capacity-cancelled job(s) — re-running"
+          gh run rerun "${RUN_ID}" --failed --repo "${REPO}"
