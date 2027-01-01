@@ -180,6 +180,10 @@ jobs:
   test-build:
     needs: [ prepare, build, build-musl ]
     runs-on: ${{ matrix.os }}
+    # mswin-4.1 has its own RUBY_PLATFORM (x64-mswin64_140) and no prebuilt
+    # binary artifact in the build matrix, so there is no platform gem to
+    # install here; the source-compile leg still covers it in `test`.
+    if: matrix.ruby.version != 'mswin-4.1'
 
     continue-on-error: ${{ matrix.ruby.experimental }}
     strategy:
