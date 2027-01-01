@@ -180,11 +180,6 @@ jobs:
   test-build:
     needs: [ prepare, build, build-musl ]
     runs-on: ${{ matrix.os }}
-    # mswin-4.1 has its own RUBY_PLATFORM (x64-mswin64_140) and no prebuilt
-    # binary artifact in the build matrix, so there is no platform gem to
-    # install here; the source-compile leg still covers it in `test`.
-    if: matrix.ruby.version != 'mswin-4.1'
-
     continue-on-error: ${{ matrix.ruby.experimental }}
     strategy:
       fail-fast: false
@@ -206,10 +201,15 @@ jobs:
         path: pkg
         merge-multiple: true
 
+    # mswin-4.1 has its own RUBY_PLATFORM (x64-mswin64_140) and no prebuilt
+    # binary artifact in the build matrix, so there is no platform gem to
+    # install here; the source-compile leg still covers it in `test`.
     - name: Install binary gem
+      if: matrix.ruby.version != 'mswin-4.1'
       run: gem install -b pkg/emf2svg-$(ruby -I lib -r emf2svg/version -e "puts Emf2svg::VERSION")-$(ruby -e "puts RUBY_PLATFORM.sub(/darwin\d{2}$/, 'darwin')").gem
 # MacOS with have something like arm64-darwin19, others just aarch64-linux
     - name: Test conversion
+      if: matrix.ruby.version != 'mswin-4.1'
       run: |
         ruby -remf2svg -e "puts File.write('output.svg', Emf2svg.from_file('spec/examples/image1.emf'), mode: 'wb')"
 
