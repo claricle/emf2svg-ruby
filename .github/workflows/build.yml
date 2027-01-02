@@ -83,7 +83,7 @@ jobs:
             ruby-version: ${{ needs.prepare.outputs.default-ruby-version }}
           - os: windows-11-arm
             platform: aarch64-mingw-ucrt
-            ruby-version: '3.4'
+            ruby-version: "4.1"
           - os: macos-latest
             platform: arm64-darwin
             ruby-version: ${{ needs.prepare.outputs.default-ruby-version }}
